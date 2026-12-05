@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/assets/social-preview.png" alt="RateMyPrompts: a score card grading 8 AI-coding habits from 1 to 5" width="820">
+
 # RateMyPrompts
 
 **Your AI gets benchmarked every week. Now it's your turn.**

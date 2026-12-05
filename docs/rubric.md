@@ -12,7 +12,7 @@ already knew, whether the result shipped).
 
 | # | Dimension | What good looks like | Source (v0.1) |
 |---|-----------|----------------------|---------------|
-| 1 | Prompt clarity | Opening prompts state the goal, point to the code, give constraints and what "done" means | metrics (proxy) + judge later |
+| 1 | Prompt clarity | The agent can act on the opening prompt without asking or being corrected. Length doesn't matter: "Fix the failing test in X; preserve Y" is a 5 | metrics (outcome) + blind calibration, see [calibration.md](calibration.md) |
 | 2 | Context management | Points at files/paths, keeps a CLAUDE.md, starts new sessions instead of dragging one forever | metrics |
 | 3 | Task decomposition | Splits big work into verifiable steps; uses plan mode for non-trivial changes | metrics (proxy) + judge later |
 | 4 | Verification | Code changes end with tests, builds or a check in the running app, and the person asks for them | metrics |
@@ -27,6 +27,12 @@ already knew, whether the result shipped).
 **Human prompt**: a `user` record that a person typed, not a tool result, hook output,
 system reminder, task notification, compaction summary, or message from another agent.
 See `ratemyprompts/parsers/claude_code.py:is_human_prompt` for the exact rules.
+
+**Opener follow-up** (clarity score): after the first real prompt of a session, the agent
+asked a clarifying question before doing anything (AskUserQuestion, or a turn that ends in a
+question with no tool calls), or one of the next 3 replies was a correction. A question at the
+end of a turn after real work ("Want me to also…?") is an offer, not a clarification.
+Target and constraint signals are reported next to it, but **length is never scored**.
 
 **Correction**: a human prompt right after an assistant reply that opens with a
 correction phrase ("no,", "that's wrong", "I meant", "não", "na verdade", ...).

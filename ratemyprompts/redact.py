@@ -7,7 +7,8 @@ from pathlib import Path
 from .metrics import SECRET
 
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
-_PHONE = re.compile(r"\+?\d[\d ()-]{9,}\d")
+# International (+55 21 9…) or parenthesized area code; plain digit-dash runs are usually dates or ids.
+_PHONE = re.compile(r"\+\d{1,3}[\s.-]?\(?\d{2,3}\)?[\s.-]?\d{4,5}[\s.-]?\d{4}|\(\d{2,3}\)\s?\d{4,5}[\s.-]?\d{4}")
 _TOKENISH = re.compile(r"\b[A-Za-z0-9_-]{32,}\b")
 
 

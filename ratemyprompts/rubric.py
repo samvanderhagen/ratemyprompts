@@ -34,21 +34,33 @@ def score_all(a: Aggregate) -> list[Score]:
     v = a.values
     out: list[Score] = []
 
-    pts = 1.0
-    pts += v["opener_words_median"] >= 15
-    pts += v["opener_words_median"] >= 40
-    pts += v["opener_short_share"] < 0.2
-    pts += v["opener_done_criteria_share"] >= 0.3
-    pts += 0.5 * (v["opener_file_ref_share"] >= 0.3)
+    # Scored on outcome: did the agent have enough to act? Length is never scored;
+    # "Fix the failing test in X; preserve Y" can beat a 200-word prompt.
+    fr = v["opener_followup_rate"]
+    s = None if not v["openers_evaluated"] else 5 if fr < 0.10 else 4 if fr < 0.20 else 3 if fr < 0.30 else 2 if fr < 0.45 else 1
+    reasons = [
+        f"Opening prompts followed by a clarifying question or a correction within 3 replies: {pct(fr)} "
+        f"(agent asked: {pct(v['opener_asked_rate'])}, you corrected: {pct(v['opener_corrected_rate'])}; "
+        f"{v['openers_evaluated']:.0f} openers)",
+        f"Openers naming a concrete target (file, `symbol`, error, line): {pct(v['opener_target_share'])}",
+        f"Openers stating a constraint or success criterion: {pct(v['opener_constraint_share'])}",
+    ]
+    if v["followup_specific_n"] >= 3 and v["followup_unspecific_n"] >= 3:
+        reasons.append(
+            f"Your own data: specific openers needed follow-up {pct(v['followup_specific_rate'])} of the time "
+            f"(n={v['followup_specific_n']:.0f}), unspecific ones {pct(v['followup_unspecific_rate'])} "
+            f"(n={v['followup_unspecific_n']:.0f})")
+    if v["followup_short_n"] >= 3 and v["followup_long_n"] >= 3:
+        reasons.append(
+            f"Length check (not scored): openers ≤15 words needed follow-up {pct(v['followup_short_rate'])} "
+            f"(n={v['followup_short_n']:.0f}), openers >40 words {pct(v['followup_long_rate'])} "
+            f"(n={v['followup_long_n']:.0f}). Run the blind calibration before reading much into this.")
+    reasons.append(f"Median opener: {v['opener_words_median']:.0f} words (reported, not scored)")
     out.append(Score(
-        "clarity", "Prompt clarity", _clamp(pts),
-        [f"Median opening prompt: {v['opener_words_median']:.0f} words",
-         f"Openers under 8 words: {pct(v['opener_short_share'])}",
-         f"Openers stating a goal/constraint ('should', 'must', 'so that', 'deve'...): {pct(v['opener_done_criteria_share'])}",
-         f"Openers pointing at a file or path: {pct(v['opener_file_ref_share'])}"],
-        "Open each session with goal + where the code is + constraints + what 'done' looks like. "
-        "A 3-line opener saves 5 correction turns later.",
-        "metrics (proxy; judge in v0.2)",
+        "clarity", "Prompt clarity", s, reasons,
+        "Make openers actionable, not longer: name the target, the constraint, and what done means. "
+        "“Fix the failing test in tests/cart.test.ts; keep Cart's public API” is enough.",
+        "metrics (outcome proxy; being calibrated against blind ratings)",
     ))
 
     pts = 1 + (v["prompt_file_ref_share"] >= 0.15) + (v["prompt_file_ref_share"] >= 0.3) \

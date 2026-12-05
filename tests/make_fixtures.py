@@ -102,6 +102,19 @@ def main():
     for i in range(22):
         b.say(f"step {i}", EDIT).human(f"next: tweak spacing on item {i}")
     b.say("Checked", ("mcp__Claude_Browser__computer", {"action": "screenshot"})).cost(4.10).write()
+
+    # 6. Short but specific: 12 words, no follow-up needed. Length must not be punished.
+    (Builder("s06-terse", t0 + timedelta(days=5))
+     .human("Fix the failing test in tests/cart.test.ts; preserve the public API.")
+     .say("Fixed; all tests pass. Want me to also add a regression test?", READ, EDIT, TEST)
+     .human("yes please").say("Added.", EDIT, TEST).cost(0.40).write())
+
+    # 7. Vague opener: the agent has to ask before acting.
+    (Builder("s07-clarify", t0 + timedelta(days=6))
+     .human("update the docs")
+     .say("Which docs do you mean: the README or the API reference?")
+     .human("README, the install section").say("Updated.", ("Edit", {"file_path": "/work/demo-app/README.md"}))
+     .cost(0.12).write())
     print(f"Wrote fixtures to {OUT}")
 
 

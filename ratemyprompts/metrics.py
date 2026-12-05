@@ -47,7 +47,50 @@ SECRET = re.compile(
     r"\b(password|passwd|senha|api[_-]?key|secret)\s*[:=]\s*\S{6,})",
     re.I,
 )
+# Specificity signals: they don't depend on length. "Fix the failing test in X; preserve Y" has both.
+TARGET = re.compile(
+    FILE_REF.pattern + r"|`[^`]+`|\b(traceback|stack ?trace|exception|error:|line \d+|issue #?\d+|PR #?\d+)",
+    re.I,
+)
+CONSTRAINT = re.compile(
+    r"\b(preserve|keep|don'?t|do not|without|only|never|avoid|instead of|unchanged|"
+    r"mantenha|manter|sem|apenas|somente|evite|n[ãa]o (mude|altere|mexa|quebre))\b",
+    re.I,
+)
 DESTRUCTIVE = re.compile(r"(rm -rf|git push (-f|--force)|git reset --hard|git clean -f|DROP TABLE|mkfs|dd if=)", re.I)
+
+
+@dataclass
+class OpenerOutcome:
+    """What followed the first real prompt of a session, within its next 3 replies."""
+    prompt: HumanPrompt
+    asked: bool  # the agent had to ask before acting
+    corrected: HumanPrompt | None  # the person had to correct course
+
+    @property
+    def needed_followup(self) -> bool:
+        return self.asked or self.corrected is not None
+
+
+def specific(text: str) -> tuple[bool, bool]:
+    """(names a concrete target, states a constraint or success criterion)"""
+    return bool(TARGET.search(text)), bool(CONSTRAINT.search(text) or DONE_CRITERIA.search(text))
+
+
+def opener_outcome(s: Session) -> OpenerOutcome | None:
+    for i, p in enumerate(s.prompts):
+        if slash_name(p):
+            continue
+        if not (p.reply_text or p.reply_tools):
+            return None
+        # A question that ends a turn after real work is usually an offer ("Want me to…?"),
+        # so only count questions asked before the agent did anything.
+        asked = "AskUserQuestion" in p.reply_tools or (
+            p.reply_text.rstrip().endswith("?") and not p.reply_tools
+        )
+        corrected = next((q for q in s.prompts[i + 1 : i + 4] if CORRECTION.search(q.text)), None)
+        return OpenerOutcome(p, asked, corrected)
+    return None
 
 
 def words(text: str) -> int:
@@ -73,6 +116,7 @@ class SessionMetrics:
     is_abandoned: bool
     secrets_in_prompts: int
     destructive_cmds: list[str]
+    opener: OpenerOutcome | None = None
 
 
 @dataclass
@@ -80,7 +124,8 @@ class Aggregate:
     sessions: list[SessionMetrics] = field(default_factory=list)
     values: dict[str, float] = field(default_factory=dict)
     slash_commands: dict[str, int] = field(default_factory=dict)
-    examples: dict[str, list[tuple[Session, str]]] = field(default_factory=dict)
+    examples: dict[str, list[tuple]] = field(default_factory=dict)  # (session, text[, note])
+    cwds_without_claude_md: list[str] = field(default_factory=list)
 
 
 def session_metrics(s: Session) -> SessionMetrics:
@@ -108,7 +153,14 @@ def session_metrics(s: Session) -> SessionMetrics:
         is_abandoned=len(s.prompts) == 1 and not any(t.name in EDIT_TOOLS for t in s.tools) and len(s.tools) < 3,
         secrets_in_prompts=sum(1 for p in s.prompts if SECRET.search(p.text)),
         destructive_cmds=[t.command for t in s.tools if t.name == "Bash" and DESTRUCTIVE.search(t.command)],
+        opener=opener_outcome(s),
     )
+
+
+def _throwaway(cwd: str) -> bool:
+    """Home, temp and app scratch folders aren't projects you'd write a CLAUDE.md for."""
+    p = Path(cwd)
+    return p == Path.home() or "/tmp" in cwd or "/scratch" in cwd or str(p).startswith(str(Path.home() / ".config"))
 
 
 def _ratio(n: float, d: float) -> float:
@@ -128,6 +180,12 @@ def aggregate(sessions: list[Session]) -> Aggregate:
     tool_names = [t.name for s in sessions for t in s.tools]
     cwds = {s.cwd for s in sessions if s.cwd}
     cwds_with_claude_md = {c for c in cwds if (Path(c) / "CLAUDE.md").exists() or (Path(c) / ".claude" / "CLAUDE.md").exists()}
+    visits: dict[str, int] = {}
+    for s in sessions:
+        if s.cwd and s.cwd not in cwds_with_claude_md and Path(s.cwd).is_dir() and not _throwaway(s.cwd):
+            visits[s.cwd] = visits.get(s.cwd, 0) + 1
+    # Folders you keep coming back to, most visited first.
+    agg.cwds_without_claude_md = [c for c, n in sorted(visits.items(), key=lambda kv: -kv[1]) if n >= 2]
     costs = [s.cost_usd for s in sessions if s.cost_usd is not None]
 
     slash: dict[str, int] = {}
@@ -142,9 +200,24 @@ def aggregate(sessions: list[Session]) -> Aggregate:
     v["prompts"] = len(prompts)
     v["prompts_per_session_median"] = statistics.median(m.n_prompts for m in ms)
     v["opener_words_median"] = statistics.median(words(p.text) for p in openers) if openers else 0
-    v["opener_short_share"] = _ratio(sum(words(p.text) < 8 for p in openers), len(openers))
-    v["opener_file_ref_share"] = _ratio(sum(bool(FILE_REF.search(p.text)) for p in openers), len(openers))
-    v["opener_done_criteria_share"] = _ratio(sum(bool(DONE_CRITERIA.search(p.text)) for p in openers), len(openers))
+    outs = [m.opener for m in ms if m.opener]
+    v["openers_evaluated"] = len(outs)
+    v["opener_followup_rate"] = _ratio(sum(o.needed_followup for o in outs), len(outs))
+    v["opener_asked_rate"] = _ratio(sum(o.asked for o in outs), len(outs))
+    v["opener_corrected_rate"] = _ratio(sum(o.corrected is not None for o in outs), len(outs))
+    spec = [(o, *specific(o.prompt.text)) for o in outs]
+    v["opener_target_share"] = _ratio(sum(t for _, t, _ in spec), len(outs))
+    v["opener_constraint_share"] = _ratio(sum(c for _, _, c in spec), len(outs))
+    # Does specificity (or length) actually predict fewer follow-ups, for THIS person?
+    groups = {
+        "specific": [o for o, t, c in spec if t or c],
+        "unspecific": [o for o, t, c in spec if not (t or c)],
+        "short": [o for o in outs if words(o.prompt.text) <= 15],
+        "long": [o for o in outs if words(o.prompt.text) > 40],
+    }
+    for name, g in groups.items():
+        v[f"followup_{name}_n"] = len(g)
+        v[f"followup_{name}_rate"] = _ratio(sum(o.needed_followup for o in g), len(g))
     v["prompt_file_ref_share"] = _ratio(sum(bool(FILE_REF.search(p.text)) for p in real_prompts), len(real_prompts))
     v["claude_md_share"] = _ratio(len(cwds_with_claude_md), len(cwds))
     v["long_session_share"] = _ratio(sum(m.n_prompts > 20 or m.session.compactions > 0 for m in ms), len(ms))
@@ -174,12 +247,12 @@ def aggregate(sessions: list[Session]) -> Aggregate:
     v["active_hours"] = sum(s.active_minutes() for s in sessions) / 60
     v["abandoned_share"] = _ratio(sum(m.is_abandoned for m in ms), len(ms))
 
-    shortest = sorted(openers, key=lambda p: words(p.text))[:3]
-    agg.examples["short_openers"] = [(_owner(sessions, p), p.text) for p in shortest]
+    agg.examples["followup_openers"] = [
+        (m.session, m.opener.prompt.text,
+         "agent had to ask first" if m.opener.asked else f"then you wrote: “{m.opener.corrected.text}”")
+        for m in ms if m.opener and m.opener.needed_followup
+    ][:5]
     agg.examples["corrections"] = [(m.session, p.text) for m in ms for p in m.corrections][:5]
     agg.examples["unverified_edits"] = [(m.session, m.session.prompts[0].text) for m in edited if not m.verified_after_edit][:5]
     return agg
 
-
-def _owner(sessions: list[Session], p: HumanPrompt) -> Session:
-    return next(s for s in sessions if p in s.prompts)

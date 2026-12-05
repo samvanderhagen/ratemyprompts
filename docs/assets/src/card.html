@@ -44,13 +44,13 @@
   <div class="card" id="card"></div>
 <script>
   const P = new URLSearchParams(location.search);
-  const scores = [["Prompt clarity",1],["Context management",1],["Task decomposition",3],["Verification",3],
+  const scores = [["Prompt clarity",3],["Context management",1],["Task decomposition",3],["Verification",3],
                   ["Steering",5],["Tool fluency",4],["Safety habits",4],["Efficiency",5]];
-  const avg = P.get("avg") || "3.2";
+  const avg = P.get("avg") || "3.5";
   document.getElementById("card").innerHTML =
     `<div class="head"><span>${P.get("title")||"my report · 52 sessions"}</span><strong>${avg}/5</strong></div>` +
     scores.map(([k,s])=>`<div class="row s${s}"><span>${k}</span><span class="dots">${"●".repeat(s)}<span class="off">${"●".repeat(5-s)}</span></span><span class="n">${s}</span></div>`).join("") +
-    `<div class="tip"><em>Top fix:</em> my median opening prompt is 13 words. Say what “done” looks like.</div>`;
+    `<div class="tip"><em>Top fix:</em> plan mode. My 9 sessions that changed code used it 0 times.</div>`;
   const L = {
     wide: {w:"1280px",h:"640px",pad:"56px 64px",cols:"1.05fr 1fr",gap:"48px",ks:"15px",h1:"76px",tg:"25px",sb:"16px",cp:"22px 26px",rs:"15px"},
     tall: {w:"1080px",h:"1350px",pad:"64px 80px",cols:"1fr",gap:"40px",ks:"20px",h1:"104px",tg:"40px",sb:"22px",cp:"30px 36px",rs:"23px"},

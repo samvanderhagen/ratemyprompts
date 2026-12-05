@@ -44,6 +44,9 @@ class HumanPrompt:
     ts: datetime | None
     after_assistant: bool  # an assistant reply came before it in the session
     slash_command: str | None = None
+    # What the agent did in response, up to the next human prompt.
+    reply_text: str = ""  # last text the agent wrote in that turn
+    reply_tools: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -211,8 +214,13 @@ def _read_assistant(s: Session, rec: dict, ts, seen: set[str]) -> None:
             int(usage.get(k) or 0)
             for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
         )
+    turn = s.prompts[-1] if s.prompts else None
     for block in msg.get("content") or []:
+        if turn and isinstance(block, dict) and block.get("type") == "text" and block.get("text", "").strip():
+            turn.reply_text = block["text"].strip()
         if isinstance(block, dict) and block.get("type") == "tool_use":
+            if turn:
+                turn.reply_tools.append(str(block.get("name", "")))
             inp = block.get("input") or {}
             s.tools.append(
                 ToolCall(

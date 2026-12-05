@@ -1,0 +1,3 @@
+{"type": "user", "sessionId": "s03-abandoned", "cwd": "/work/demo-app", "timestamp": "2026-11-04T14:01:00Z", "origin": {"kind": "human"}, "turnOrigin": "human", "promptSource": "typed", "message": {"role": "user", "content": "hello?"}}
+{"type": "assistant", "sessionId": "s03-abandoned", "timestamp": "2026-11-04T14:02:00Z", "message": {"id": "msg_s03-abandoned_1", "model": "claude-opus-5-5", "role": "assistant", "content": [{"type": "text", "text": "Hi!"}], "usage": {"input_tokens": 50, "cache_read_input_tokens": 8000, "output_tokens": 400}}}
+{"type": "cost-state", "sessionId": "s03-abandoned", "totalCostUSD": 0.03}

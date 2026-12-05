@@ -1,0 +1,13 @@
+# Reports are built from real transcripts: never commit them
+reports/
+*.report.md
+
+# Never commit real session logs
+*.jsonl
+!tests/fixtures/**/*.jsonl
+
+.env
+.env.*
+__pycache__/
+*.pyc
+.venv/
